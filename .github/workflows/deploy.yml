@@ -22,7 +22,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       id-token: write
 
     steps:
@@ -209,3 +209,22 @@ jobs:
             echo "Blocking vulnerabilities found (critical/high/medium or fixable low). Traffic remains at 0%."
           fi
           exit 1
+
+      # 保活：排程/手動觸發時 commit 一個時間戳（[skip ci] 不會再觸發部署），
+      # 讓 repo 永遠有近期活動，避免 GitHub 因 60 天無 commit 自動停用排程。
+      # 即使前面步驟失敗也執行（!cancelled），確保每週都留下活動紀錄。
+      - name: Keep schedule alive
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p .github
+          echo "last auto-rebuild (UTC): $(date -u '+%Y-%m-%dT%H:%M:%SZ')" > .github/last-rebuild.txt
+          git add .github/last-rebuild.txt
+          if git diff --staged --quiet; then
+            echo "No change to commit."
+          else
+            git commit -m "chore: 自動重建保活 $(date -u +%Y%m%d) [skip ci]"
+            git push origin HEAD:main
+            echo "已更新保活時間戳，排程不會被自動停用。"
+          fi
